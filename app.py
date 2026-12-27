@@ -36,9 +36,12 @@ def init_all():
 
 graph = init_all()
 
-st.title("🛟 HelpPilot · 电商售后智能客服 Agent")
-st.caption("演示项目 · 虚构数据 · 退款走「AI 预审 → 人工审批 → 结果回传」")
+from src.theme import CSS as _HP_CSS, HERO as _HP_HERO, SIDEBAR_BRAND as _HP_BRAND
 
+st.markdown(_HP_CSS, unsafe_allow_html=True)
+st.markdown(_HP_HERO, unsafe_allow_html=True)
+
+st.sidebar.markdown(_HP_BRAND, unsafe_allow_html=True)
 role = st.sidebar.radio("视角", ["客户", "员工"])
 
 # ---------- 每个浏览器 session 一个 visitor id（隔离聊天记录） ----------
@@ -90,7 +93,11 @@ if role == "客户":
     conv_id = f"{CONV_PREFIX}c{cid}"
     conv = db.get_or_create_conversation(conv_id, cid)
 
-    st.subheader(f"客户：{cust['name']}")
+    st.markdown(
+        f'<div class="hp-sec"><span class="hp-sec-dot"></span>客户会话'
+        f'<span class="hp-sec-name">{cust["name"]}</span></div>',
+        unsafe_allow_html=True,
+    )
     with st.expander("我的订单"):
         for o in db.list_orders(cid):
             st.write(f"**{o['order_no']}** ｜ {o['product']} ｜ ¥{o['amount']:.2f} ｜ {o['status']}")
@@ -100,7 +107,7 @@ if role == "客户":
         st.info("⏳ 你的退款申请正在等待人工审核，审核结果会在这里通知你。期间你可以继续问其他问题（暂不能提交新的退款申请）。")
 
     for m in db.get_messages(conv_id):
-        with st.chat_message(m["role"]):
+        with st.chat_message(m["role"], avatar=("🧑‍💼" if m["role"] == "user" else "🤖")):
             # 防止 `1~3 … 3~7` 里的两个半角 ~ 被 Markdown 当成删除线
             st.markdown((m["content"] or "").replace("~", "～"))
 
@@ -132,7 +139,11 @@ if role == "客户":
         st.rerun()
 
 else:
-    st.subheader("员工审批台")
+    st.markdown(
+        '<div class="hp-sec"><span class="hp-sec-dot"></span>员工审批台'
+        '<span class="hp-sec-name">HUMAN REVIEW</span></div>',
+        unsafe_allow_html=True,
+    )
     pending = db.list_pending_approvals(conv_prefix=CONV_PREFIX)
 
     if not pending:

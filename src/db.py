@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from datetime import datetime
 
 from .config import DB_PATH
@@ -19,17 +20,26 @@ def database_url() -> str:
 
 
 class _PgConn:
-    """把 psycopg 连接包装成 sqlite3 的调用方式（? 占位符 → %s）。"""
+    """把 psycopg 连接包装成 sqlite3 的调用方式（? 占位符 → %s）。
+
+    长连接：autocommit + 每个线程复用一个连接
+    （否则每次 db 调用都新建 Supabase 连接，一次要 1~2 秒）。
+    """
 
     def __init__(self):
+        self._conn = self._new_conn()
+
+    @staticmethod
+    def _new_conn():
         import psycopg
         from psycopg.rows import dict_row
 
-        self._conn = psycopg.connect(
+        return psycopg.connect(
             database_url(),
             row_factory=dict_row,
             connect_timeout=20,
             prepare_threshold=None,   # 兼容 Supabase pooler（不做 prepared statements）
+            autocommit=True,
         )
 
     @staticmethod
@@ -37,7 +47,13 @@ class _PgConn:
         return sql.replace("?", "%s")
 
     def execute(self, sql, params=()):
-        return self._conn.execute(self._q(sql), params)
+        try:
+            return self._conn.execute(self._q(sql), params)
+        except Exception:
+            if self._conn.closed:      # 连接被 pooler 断开 → 重连一次
+                self._conn = self._new_conn()
+                return self._conn.execute(self._q(sql), params)
+            raise
 
     def executemany(self, sql, seq):
         cur = self._conn.cursor()
@@ -51,10 +67,25 @@ class _PgConn:
                 self._conn.execute(stmt)
 
     def commit(self):
-        self._conn.commit()
+        pass   # autocommit=True：每条语句已自动提交
 
     def close(self):
-        self._conn.close()
+        pass   # 长连接不真的关；线程退出后连接对象被回收
+
+    @property
+    def closed(self) -> bool:
+        return self._conn.closed
+
+
+_PG_LOCAL = threading.local()
+
+
+def _thread_pg() -> _PgConn:
+    con = getattr(_PG_LOCAL, "conn", None)
+    if con is None or con.closed:
+        con = _PgConn()
+        _PG_LOCAL.conn = con
+    return con
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS customers (
@@ -116,7 +147,7 @@ CREATE TABLE IF NOT EXISTS event_log (
 
 def connect():
     if database_url():
-        return _PgConn()
+        return _thread_pg()
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     return con
