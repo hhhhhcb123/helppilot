@@ -83,27 +83,33 @@ def _write_sheet(wb, title, headers, rows, widths=None, wrap_cols=()):
     return ws
 
 
-def _read_all():
+def _read_all(conv_prefix: str | None = None):
+    """conv_prefix（如 conv-<sid>-）不为空时，只读取该访客 session 的数据（按会话隔离）。"""
+    like = (conv_prefix + "%") if conv_prefix else None
+    params = (like,) if like else ()
     con = db.connect()
-    events = [dict(r) for r in con.execute("SELECT * FROM event_log ORDER BY id")]
+    events = [dict(r) for r in con.execute(
+        "SELECT * FROM event_log" + (" WHERE conversation_id LIKE ?" if like else "") + " ORDER BY id", params)]
     messages = [dict(r) for r in con.execute(
         "SELECT m.*, c.name AS customer_name FROM messages m "
         "LEFT JOIN conversations cv ON cv.id = m.conversation_id "
-        "LEFT JOIN customers c ON c.id = cv.customer_id ORDER BY m.id")]
+        "LEFT JOIN customers c ON c.id = cv.customer_id"
+        + (" WHERE m.conversation_id LIKE ?" if like else "") + " ORDER BY m.id", params)]
     approvals = [dict(r) for r in con.execute(
         """SELECT a.*, o.product, c.name AS customer_name
            FROM approvals a
            LEFT JOIN orders o ON o.order_no = a.order_no
            LEFT JOIN conversations cv ON cv.id = a.conversation_id
-           LEFT JOIN customers c ON c.id = cv.customer_id
-           ORDER BY a.created_at""")]
-    conversations = [dict(r) for r in con.execute("SELECT * FROM conversations ORDER BY id")]
+           LEFT JOIN customers c ON c.id = cv.customer_id"""
+        + (" WHERE a.conversation_id LIKE ?" if like else "") + " ORDER BY a.created_at", params)]
+    conversations = [dict(r) for r in con.execute(
+        "SELECT * FROM conversations" + (" WHERE id LIKE ?" if like else "") + " ORDER BY id", params)]
     con.close()
     return events, messages, approvals, conversations
 
 
-def build_workbook() -> Workbook:
-    events, messages, approvals, conversations = _read_all()
+def build_workbook(conv_prefix: str | None = None) -> Workbook:
+    events, messages, approvals, conversations = _read_all(conv_prefix)
 
     # ---------- 解析事件 ----------
     retrieval_rows, tool_rows, review_rows, error_rows = [], [], [], []
@@ -224,16 +230,16 @@ def build_workbook() -> Workbook:
     return wb
 
 
-def export_logs(out: str | Path | None = None) -> Path:
+def export_logs(out: str | Path | None = None, conv_prefix: str | None = None) -> Path:
     out = Path(out) if out else DATA_DIR / "helppilot_logs.xlsx"
-    wb = build_workbook()
+    wb = build_workbook(conv_prefix)
     wb.save(out)
     return out
 
 
-def export_bytes() -> bytes:
+def export_bytes(conv_prefix: str | None = None) -> bytes:
     bio = BytesIO()
-    build_workbook().save(bio)
+    build_workbook(conv_prefix).save(bio)
     return bio.getvalue()
 
 
@@ -242,6 +248,7 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None)
+    ap.add_argument("--conv-prefix", default=None)
     args = ap.parse_args()
-    p = export_logs(args.out)
+    p = export_logs(args.out, args.conv_prefix)
     print("exported:", p)

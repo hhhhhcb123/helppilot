@@ -6,6 +6,7 @@
 """
 import json
 import os
+import uuid
 from datetime import datetime
 
 import streamlit as st
@@ -39,6 +40,18 @@ st.title("🛟 HelpPilot · 电商售后智能客服 Agent")
 st.caption("演示项目 · 虚构数据 · 退款走「AI 预审 → 人工审批 → 结果回传」")
 
 role = st.sidebar.radio("视角", ["客户", "员工"])
+
+# ---------- 每个浏览器 session 一个 visitor id（隔离聊天记录） ----------
+# 第一次打开时随机生成，并写进 URL 的 ?sid=... —— 刷新后还是同一个会话。
+if "visitor_id" not in st.session_state:
+    _sid = st.query_params.get("sid") or uuid.uuid4().hex[:10]
+    st.session_state["visitor_id"] = _sid
+visitor = st.session_state["visitor_id"]
+if st.query_params.get("sid") != visitor:
+    st.query_params["sid"] = visitor
+
+CONV_PREFIX = f"conv-{visitor}-"   # 例如 conv-a1b2c3d4e5-c1
+
 st.sidebar.markdown("---")
 
 # M3：日志导出 Excel
@@ -47,7 +60,7 @@ try:
 
     st.sidebar.download_button(
         "⬇️ 导出日志 Excel",
-        data=export_bytes(),
+        data=export_bytes(CONV_PREFIX),
         file_name=f"helppilot_logs_{datetime.now():%Y%m%d_%H%M}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
@@ -74,7 +87,7 @@ if role == "客户":
     label = st.sidebar.selectbox("选择客户", list(labels))
     cust = labels[label]
     cid = cust["id"]
-    conv_id = f"conv-c{cid}"
+    conv_id = f"{CONV_PREFIX}c{cid}"
     conv = db.get_or_create_conversation(conv_id, cid)
 
     st.subheader(f"客户：{cust['name']}")
@@ -119,7 +132,7 @@ if role == "客户":
 
 else:
     st.subheader("员工审批台")
-    pending = db.list_pending_approvals()
+    pending = db.list_pending_approvals(conv_prefix=CONV_PREFIX)
 
     if not pending:
         st.success("没有待审批的退款申请。")
@@ -158,7 +171,7 @@ else:
 
     st.markdown("---")
     with st.expander("最近的审批记录"):
-        for a in db.list_approvals(20):
+        for a in db.list_approvals(20, conv_prefix=CONV_PREFIX):
             st.write(
                 f"{a['id']} ｜ {a.get('customer_name') or '—'} ｜ ¥{a['amount']:.2f} ｜ "
                 f"**{a['status']}** ｜ {a.get('staff_note') or ''}"

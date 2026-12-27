@@ -215,32 +215,38 @@ def get_approval(aid: str):
     return dict(r) if r else None
 
 
-def list_pending_approvals():
+def list_pending_approvals(conv_prefix: str | None = None):
     con = connect()
-    rows = con.execute(
-        """SELECT a.*, o.product, c.name AS customer_name
+    sql = """SELECT a.*, o.product, c.name AS customer_name
            FROM approvals a
            LEFT JOIN orders o ON o.order_no = a.order_no
            LEFT JOIN conversations cv ON cv.id = a.conversation_id
            LEFT JOIN customers c ON c.id = cv.customer_id
-           WHERE a.status = 'pending'
-           ORDER BY a.created_at"""
-    ).fetchall()
+           WHERE a.status = 'pending'"""
+    params: list = []
+    if conv_prefix:
+        sql += " AND a.conversation_id LIKE ?"
+        params.append(conv_prefix + "%")
+    sql += " ORDER BY a.created_at"
+    rows = con.execute(sql, params).fetchall()
     con.close()
     return [dict(r) for r in rows]
 
 
-def list_approvals(limit: int = 20):
+def list_approvals(limit: int = 20, conv_prefix: str | None = None):
     con = connect()
-    rows = con.execute(
-        """SELECT a.*, o.product, c.name AS customer_name
+    sql = """SELECT a.*, o.product, c.name AS customer_name
            FROM approvals a
            LEFT JOIN orders o ON o.order_no = a.order_no
            LEFT JOIN conversations cv ON cv.id = a.conversation_id
-           LEFT JOIN customers c ON c.id = cv.customer_id
-           ORDER BY a.created_at DESC LIMIT ?""",
-        (limit,),
-    ).fetchall()
+           LEFT JOIN customers c ON c.id = cv.customer_id"""
+    params: list = []
+    if conv_prefix:
+        sql += " WHERE a.conversation_id LIKE ?"
+        params.append(conv_prefix + "%")
+    sql += " ORDER BY a.created_at DESC LIMIT ?"
+    params.append(limit)
+    rows = con.execute(sql, params).fetchall()
     con.close()
     return [dict(r) for r in rows]
 
