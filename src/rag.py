@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from .config import CHROMA_DIR, EMBED_MODEL, FASTEMBED_CACHE, POLICY_DIR
 
@@ -19,6 +20,7 @@ def get_embedder():
     if _embedder is None:
         from fastembed import TextEmbedding
 
+        Path(FASTEMBED_CACHE).mkdir(parents=True, exist_ok=True)
         _embedder = TextEmbedding(model_name=EMBED_MODEL, cache_dir=str(FASTEMBED_CACHE))
     return _embedder
 

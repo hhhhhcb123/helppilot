@@ -12,10 +12,17 @@ DB_PATH = DATA_DIR / "helppilot.db"
 CHECKPOINT_PATH = DATA_DIR / "checkpoints.db"
 CHROMA_DIR = DATA_DIR / "chroma"
 
-# embedding 模型缓存：项目内没有就用隔壁 campus-qa 已下载的那份（bge-small-zh-v1.5）
+# embedding 模型缓存：
+# - 本地：优先项目内 fastembed_cache；没有就用隔壁 campus-qa 已下载的那份
+# - 云端（Streamlit Cloud）：没有现成缓存 → 用项目内 fastembed_cache，首次运行自动下载（约 90MB）
 _local_cache = ROOT / "fastembed_cache"
 _sibling_cache = ROOT.parent / "campus-qa" / "fastembed_cache"
-FASTEMBED_CACHE = _local_cache if _local_cache.exists() else _sibling_cache
+if _local_cache.exists():
+    FASTEMBED_CACHE = _local_cache
+elif _sibling_cache.exists():
+    FASTEMBED_CACHE = _sibling_cache
+else:
+    FASTEMBED_CACHE = _local_cache
 EMBED_MODEL = "BAAI/bge-small-zh-v1.5"
 
 
