@@ -204,6 +204,8 @@ US-5  客户：审批完，我要收到结果
 - 等待审批期间聊天框可用（等待中的新消息走旁路 thread，不动主 thread 的 interrupt 状态；再次提退款会被拦截提示）
 - 每个浏览器 session 独立：`visitor_id`（URL `?sid=...`）→ 会话 id `conv-{visitor}-c{cid}`；消息 / 审批 / 导出日志按前缀过滤；员工视角只看本 session
 
+**2026-12-27 迭代 3 · Supabase Postgres**：设置 `SUPABASE_DB_URL` 后，业务表走 Postgres（psycopg 适配层，`?` → `%s`，AUTOINCREMENT → SERIAL），checkpoint 用 `PostgresSaver`；未设置则仍用 SQLite。`seed` 改成兼容两种数据库。依赖新增 psycopg[binary]、psycopg-pool、langgraph-checkpoint-postgres。
+
 ---
 
 ## 11. 风险与限制

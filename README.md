@@ -223,6 +223,32 @@ helppilot/
 
 ---
 
+## 切换 Supabase Postgres（2026-12-27）
+
+**默认仍是 SQLite。** 只要设置环境变量 `SUPABASE_DB_URL` 就自动走 Postgres：
+
+```
+Streamlit Cloud → app → Settings → Secrets：
+
+SUPABASE_DB_URL = "postgresql://postgres.<ref>:<密码>@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"
+```
+
+连接串获取：Supabase → 顶部 **Connect** → **直接 / 连接字符串** → **会话池程序（Session pooler）** → URI → 把 `[YOUR-PASSWORD]` 换成数据库密码。
+
+**设置后**：
+
+- `src/db.py` → 用 `psycopg` 连 Postgres（同一个 SQL，`?` 占位符自动换 `%s`；`AUTOINCREMENT` → `SERIAL`）
+- `build_graph()` → checkpoint 用 **`PostgresSaver`**（LangGraph 自己的表：checkpoints / checkpoint_blobs / checkpoint_writes / checkpoint_migrations）→ 重启不丢 pending interrupt
+- 首次启动自动建表 + seed 演示数据
+
+**没设置 → 本地 SQLite + SqliteSaver（和以前一样）**
+
+依赖：`psycopg[binary]`、`psycopg-pool`、`langgraph-checkpoint-postgres`（已在 requirements.txt）。
+
+> 注意：Supabase 免费版闲置 7 天会 pause；连接串/密码不要提交到 GitHub。
+
+---
+
 ## 已知限制
 
 - **Streamlit Cloud 的文件系统是临时的**：重启 / 重新部署后 SQLite / checkpoint 会重置 → app 启动时自动重建 seed 数据（演示够用）。要真持久化 → 接 Supabase。

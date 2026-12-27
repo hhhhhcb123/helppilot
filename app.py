@@ -16,7 +16,7 @@ try:
     _sec = dict(st.secrets)
 except Exception:
     _sec = {}
-for _k in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"):
+for _k in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL", "SUPABASE_DB_URL", "DATABASE_URL"):
     if not os.getenv(_k) and _k in _sec:
         os.environ[_k] = str(_sec[_k])
 

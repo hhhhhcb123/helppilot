@@ -1,11 +1,60 @@
 # -*- coding: utf-8 -*-
-"""SQLite 数据层：客户 / 订单 / 物流 / 会话 / 消息 / 审批 / 事件日志。"""
+"""数据层：客户 / 订单 / 物流 / 会话 / 消息 / 审批 / 事件日志。
+
+- 设置环境变量 SUPABASE_DB_URL（Supabase Postgres 连接串）→ 用 Postgres
+- 没设置 → 本地 SQLite（data/helppilot.db）
+"""
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import datetime
 
 from .config import DB_PATH
+
+
+def database_url() -> str:
+    """云端 Postgres（Supabase）的连接串；设置了就走 Postgres，否则本地 SQLite。"""
+    return (os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL") or "").strip()
+
+
+class _PgConn:
+    """把 psycopg 连接包装成 sqlite3 的调用方式（? 占位符 → %s）。"""
+
+    def __init__(self):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        self._conn = psycopg.connect(
+            database_url(),
+            row_factory=dict_row,
+            connect_timeout=20,
+            prepare_threshold=None,   # 兼容 Supabase pooler（不做 prepared statements）
+        )
+
+    @staticmethod
+    def _q(sql: str) -> str:
+        return sql.replace("?", "%s")
+
+    def execute(self, sql, params=()):
+        return self._conn.execute(self._q(sql), params)
+
+    def executemany(self, sql, seq):
+        cur = self._conn.cursor()
+        cur.executemany(self._q(sql), seq)
+        return cur
+
+    def executescript(self, script):
+        # psycopg 一次只能执行一条语句 → 按 ; 拆开
+        for stmt in script.split(";"):
+            if stmt.strip():
+                self._conn.execute(stmt)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS customers (
@@ -65,7 +114,9 @@ CREATE TABLE IF NOT EXISTS event_log (
 """
 
 
-def connect() -> sqlite3.Connection:
+def connect():
+    if database_url():
+        return _PgConn()
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     return con
@@ -73,7 +124,11 @@ def connect() -> sqlite3.Connection:
 
 def init_db() -> None:
     con = connect()
-    con.executescript(SCHEMA)
+    if database_url():
+        # Postgres：SQLite 的 AUTOINCREMENT → SERIAL
+        con.executescript(SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"))
+    else:
+        con.executescript(SCHEMA)
     con.commit()
     con.close()
 

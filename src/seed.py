@@ -14,7 +14,7 @@ def _d(days_ago: int) -> str:
 def seed(force: bool = False) -> None:
     db.init_db()
     con = db.connect()
-    n = con.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
+    n = con.execute("SELECT COUNT(*) AS n FROM customers").fetchone()["n"]
     if n and not force:
         con.close()
         print("already seeded")
@@ -25,7 +25,7 @@ def seed(force: bool = False) -> None:
             con.execute(f"DELETE FROM {t}")
 
     con.executemany(
-        "INSERT OR REPLACE INTO customers (id, name, phone) VALUES (?,?,?)",
+        "INSERT INTO customers (id, name, phone) VALUES (?,?,?)",
         [(1, "张三", "138****0001"), (2, "李四", "139****0002")],
     )
 
@@ -40,7 +40,7 @@ def seed(force: bool = False) -> None:
     ]
     for order_no, cid, product, amount, status, paid_ago, delivered_ago in orders:
         con.execute(
-            """INSERT OR REPLACE INTO orders
+            """INSERT INTO orders
                (order_no, customer_id, product, amount, status, paid_at, delivered_at)
                VALUES (?,?,?,?,?,?,?)""",
             (order_no, cid, product, amount, status, _d(paid_ago),

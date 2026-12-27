@@ -479,20 +479,38 @@ def build_graph():
         {"human_approval": "human_approval", "end": END},
     )
 
-    # M4：持久化 checkpoint —— 用 SQLite 存，服务重启后待审批的会话仍能 resume
-    import sqlite3
+    # 持久化 checkpoint：
+    # - 有 SUPABASE_DB_URL → PostgresSaver（LangGraph 自己的 checkpoint 表）
+    # - 否则 → 本地 SQLite（data/checkpoints.db）
+    from . import db as _db
 
-    from langgraph.checkpoint.sqlite import SqliteSaver
+    if _db.database_url():
+        import psycopg
+        from langgraph.checkpoint.postgres import PostgresSaver
+        from psycopg.rows import dict_row
 
-    from .config import CHECKPOINT_PATH
-
-    CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(CHECKPOINT_PATH), check_same_thread=False)
-    saver = SqliteSaver(conn)
-    try:
+        conn = psycopg.connect(
+            _db.database_url(),
+            autocommit=True,
+            prepare_threshold=None,
+            row_factory=dict_row,
+        )
+        saver = PostgresSaver(conn)
         saver.setup()
-    except Exception:
-        pass
+    else:
+        import sqlite3
+
+        from langgraph.checkpoint.sqlite import SqliteSaver
+
+        from .config import CHECKPOINT_PATH
+
+        CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(CHECKPOINT_PATH), check_same_thread=False)
+        saver = SqliteSaver(conn)
+        try:
+            saver.setup()
+        except Exception:
+            pass
     return g.compile(checkpointer=saver)
 
 
