@@ -198,6 +198,8 @@ US-5  客户：审批完，我要收到结果
 
 **M4 实测（2026-12-27）**：`st.secrets` 读 key；`SqliteSaver` 持久 checkpoint（重建 graph 后仍能 resume 待审批）；`Dockerfile` + `docs/DEPLOY.md`；GitHub 仓库 `hhhhhcb123/helppilot`。Streamlit Cloud 登录部署由用户操作。
 
+**2026-12-27 迭代修复**：多轮上下文 —— state 新增 `pending_intent` / `last_order_no`；修「说退款 → 报订单号 → 忘了退款」「这个订单」指代丢失；M2 复测 23/23。
+
 ---
 
 ## 11. 风险与限制

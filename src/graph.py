@@ -30,6 +30,8 @@ class AgentState(TypedDict, total=False):
     evidence: str
     review_pass: bool | None
     review_issues: list[str]
+    pending_intent: str | None   # 多轮上下文：上轮在退款流程、还差订单号
+    last_order_no: str | None    # 多轮上下文：上一轮提到的订单号
 
 
 # ---------------- 工具 ----------------
@@ -68,6 +70,20 @@ def intent_node(state: AgentState) -> dict:
     conv = state["conversation_id"]
     text = state["user_input"]
     brief = _orders_brief(state["customer_id"])
+    pending = state.get("pending_intent")
+    last_order = state.get("last_order_no")
+
+    # 多轮上下文：把“上轮在退款流程”“上轮提到的订单号”告诉模型
+    context_lines = []
+    if pending == "refund":
+        context_lines.append(
+            "上一轮状态：用户正在申请退款，但还没给订单号（pending_intent=refund）。"
+            "如果这条消息只是在提供订单号，请把 intent 判为 refund。"
+        )
+    if last_order:
+        context_lines.append(f"上一轮提到的订单号：{last_order}（如果用户说「这个订单/这单」，就用它）。")
+    context = "\n".join(context_lines)
+
     msgs = [
         {
             "role": "system",
@@ -81,7 +97,11 @@ def intent_node(state: AgentState) -> dict:
         },
         {
             "role": "user",
-            "content": f"用户消息：{text}\n\n该用户的订单：\n{brief}\n\n请输出 JSON。",
+            "content": (
+                f"用户消息：{text}\n\n该用户的订单：\n{brief}\n\n"
+                + (f"上下文：\n{context}\n\n" if context else "")
+                + "请输出 JSON。"
+            ),
         },
     ]
     try:
@@ -95,9 +115,31 @@ def intent_node(state: AgentState) -> dict:
         intent = "other"
     order_no = data.get("order_no")
     order_no = order_no.strip() if isinstance(order_no, str) and order_no.strip() else None
-    db.add_event(conv, "intent", json.dumps({"intent": intent, "order_no": order_no, "user_input": text}, ensure_ascii=False))
+    if not order_no:
+        m = re.search(r"[Aa]\d{4}", text)  # 订单号兜底：A1006 / a1006
+        if m:
+            order_no = m.group(0).upper()
+
+    # 多轮：上轮在退款流程，这句只给了订单号 → 仍按 refund 走
+    if pending == "refund" and order_no and intent in ("order_status", "other"):
+        intent = "refund"
+    # “这个订单/这单” → 用上一轮提到的订单号
+    if (not order_no) and last_order and re.search(r"(这个订单|这笔订单|这单|那个订单|该订单)", text):
+        order_no = last_order
+        if pending == "refund" and intent in ("order_status", "other"):
+            intent = "refund"
+
+    new_pending = pending if intent == "refund" else None
+
+    db.add_event(conv, "intent", json.dumps({
+        "intent": intent, "order_no": order_no, "user_input": text,
+        "pending_intent": pending, "last_order_no": last_order,
+    }, ensure_ascii=False))
     db.add_event(conv, "llm_usage", json.dumps(usage, ensure_ascii=False))
-    return {"intent": intent, "order_no": order_no}
+    out = {"intent": intent, "order_no": order_no, "pending_intent": new_pending}
+    if order_no:
+        out["last_order_no"] = order_no
+    return out
 
 
 def order_status_node(state: AgentState) -> dict:
@@ -201,20 +243,23 @@ def refund_precheck_node(state: AgentState) -> dict:
     conv = state["conversation_id"]
     order_no = state.get("order_no")
     if not order_no:
+        # 多轮：记下「还差订单号」，下一轮用户只报订单号也能接上
         return {"reply": "请告诉我你要申请退款的订单号。", "needs_approval": False,
-                "evidence": "（未提供订单号）"}
+                "evidence": "（未提供订单号）", "pending_intent": "refund"}
 
     o = db.get_order(order_no)
     if not o or o["customer_id"] != state["customer_id"]:
         return {"reply": f"没有查到订单 {order_no}，请核对一下订单号。", "needs_approval": False,
-                "evidence": f"订单查询：未查到订单 {order_no}（或不属于当前客户）"}
+                "evidence": f"订单查询：未查到订单 {order_no}（或不属于当前客户）",
+                "pending_intent": "refund"}
 
     eligible, why = check_refund(o)
     db.add_event(conv, "precheck", f"{order_no} → eligible={eligible}｜{why}")
     if not eligible:
         reply = f"很抱歉，订单 {order_no} 暂时不符合退款条件：{why}。"
         return {"reply": reply, "needs_approval": False,
-                "evidence": f"订单：{json.dumps(o, ensure_ascii=False)}；规则校验：{why}"}
+                "evidence": f"订单：{json.dumps(o, ensure_ascii=False)}；规则校验：{why}",
+                "pending_intent": None}
 
     # AI 预审（DeepSeek）——给人工审批看的意见
     prompt = (
@@ -245,7 +290,8 @@ def refund_precheck_node(state: AgentState) -> dict:
     db.add_event(conv, "approval_created", aid)
     reply = f"已收到你的退款申请（单号 {aid}），正在等待人工审核。审核结果会在这里通知你。"
     return {"reply": reply, "needs_approval": True, "approval_id": aid,
-            "approval_status": "pending", "evidence": f"规则校验：{why}；已创建待审批的退款单 {aid}"}
+            "approval_status": "pending", "evidence": f"规则校验：{why}；已创建待审批的退款单 {aid}",
+            "pending_intent": None}
 
 
 def human_approval_node(state: AgentState) -> dict:
@@ -308,7 +354,7 @@ REVIEW_SYSTEM = """你是 HelpPilot 电商售后客服的「答复审核员」�
 
 检查点：
 1. 草稿是否只依据【资料】、无编造；资料为空时不能说出具体的政策或订单细节；
-2. 意图是 policy_qa 时，草稿是否带有 [n] 引用，且编号与【资料】对应；
+2. 意图是 policy_qa 时，草稿是否带有 [n] 引用，且编号与【资料】对应（如果答案是「资料中未提及」可不带引用）；
 3. 审批状态不是 approved 时，草稿不能声称「已退款 / 退款成功 / 已通过审核」等已办好的承诺；
 4. 是否回答了用户问题、语气礼貌。
 
@@ -326,7 +372,9 @@ def _rule_issues(state: AgentState) -> list[str]:
             if bad in reply:
                 issues.append(f"未审批却出现承诺性措辞：{bad}")
     if state.get("intent") == "policy_qa" and not re.search(r"\[\d+\]", reply):
-        issues.append("政策回答缺少 [n] 引用")
+        # 「资料中未提及」的答案没有引用是正常的，不算问题
+        if "未提及" not in reply and "没有提及" not in reply:
+            issues.append("政策回答缺少 [n] 引用")
     return issues
 
 
