@@ -101,7 +101,8 @@ if role == "客户":
 
     for m in db.get_messages(conv_id):
         with st.chat_message(m["role"]):
-            st.markdown(m["content"])
+            # 防止 `1~3 … 3~7` 里的两个半角 ~ 被 Markdown 当成删除线
+            st.markdown((m["content"] or "").replace("~", "～"))
 
     q = st.chat_input("输入你的问题，例如：帮我查订单 A1001 的物流")
     if q:

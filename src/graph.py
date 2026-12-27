@@ -327,7 +327,7 @@ def refund_reply_node(state: AgentState) -> dict:
     if status == "approved":
         reply = (
             f"✅ 你的退款申请 {aid} 已通过人工审核：{amount} 将按原路退回，"
-            "1~3 个工作日处理，3~7 个工作日到账。"
+            "1～3 个工作日处理，3～7 个工作日到账。"
         )
         if note:
             reply += f"\n审核备注：{note}"
