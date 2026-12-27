@@ -123,14 +123,6 @@ HERO = """
 <div class="hp-hero">
   <div class="hp-kicker">HELPPILOT · AI CUSTOMER OPERATIONS</div>
   <div class="hp-title">售后智能客服 <em>Agent</em></div>
-  <div class="hp-sub">意图识别 → 工具 / RAG → 答复审核 → 人工审批 → 结果回传，全流程可追踪、可审计。</div>
-  <div class="hp-flow">
-    <span class="hp-step">01 意图识别</span><span class="hp-arrow">▸</span>
-    <span class="hp-step">02 工具 / RAG</span><span class="hp-arrow">▸</span>
-    <span class="hp-step">03 答复审核</span><span class="hp-arrow">▸</span>
-    <span class="hp-step hot">04 人工审批</span><span class="hp-arrow">▸</span>
-    <span class="hp-step">05 回传客户</span>
-  </div>
 </div>
 """
 
