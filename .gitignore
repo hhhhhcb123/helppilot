@@ -1,0 +1,8 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+data/chroma/
+data/helppilot.db
+data/checkpoints.db*
+fastembed_cache/

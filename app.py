@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""HelpPilot · 电商售后智能客服 Agent（M2/M3 演示）。
+
+运行：
+    .venv/Scripts/python.exe -m streamlit run app.py
+"""
+import json
+import os
+from datetime import datetime
+
+import streamlit as st
+
+# Streamlit Cloud：在平台 Secrets 里配 DEEPSEEK_API_KEY；本地仍走 .env
+try:
+    _sec = dict(st.secrets)
+except Exception:
+    _sec = {}
+for _k in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"):
+    if not os.getenv(_k) and _k in _sec:
+        os.environ[_k] = str(_sec[_k])
+
+from src import db
+from src.graph import build_graph, resume_approval, start_turn
+from src.seed import seed
+
+st.set_page_config(page_title="HelpPilot · 电商售后 Agent", page_icon="🛟", layout="wide")
+
+
+@st.cache_resource
+def init_all():
+    db.init_db()
+    seed()
+    return build_graph()
+
+
+graph = init_all()
+
+st.title("🛟 HelpPilot · 电商售后智能客服 Agent")
+st.caption("演示项目 · 虚构数据 · 退款走「AI 预审 → 人工审批 → 结果回传」")
+
+role = st.sidebar.radio("视角", ["客户", "员工"])
+st.sidebar.markdown("---")
+
+# M3：日志导出 Excel
+try:
+    from src.export_logs import export_bytes
+
+    st.sidebar.download_button(
+        "⬇️ 导出日志 Excel",
+        data=export_bytes(),
+        file_name=f"helppilot_logs_{datetime.now():%Y%m%d_%H%M}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+    )
+    st.sidebar.caption("对话 / 检索原文 / 工具调用 / 审核 / 审批 / 异常")
+except Exception as _e:
+    st.sidebar.caption(f"日志导出不可用：{_e}")
+
+
+def _save_snapshot(conv_id: str, snap) -> None:
+    """把这一轮 Agent 的回复存进会话；若是 interrupt，则把会话标成等待审批。"""
+    reply = (snap.values or {}).get("reply") or ""
+    if reply:
+        db.add_message(conv_id, "assistant", reply)
+    if getattr(snap, "next", None):
+        db.set_conversation_status(conv_id, "waiting_approval")
+    else:
+        db.set_conversation_status(conv_id, "open")
+
+
+if role == "客户":
+    customers = db.list_customers()
+    labels = {f"{c['name']}（{c['phone']}）": c for c in customers}
+    label = st.sidebar.selectbox("选择客户", list(labels))
+    cust = labels[label]
+    cid = cust["id"]
+    conv_id = f"conv-c{cid}"
+    conv = db.get_or_create_conversation(conv_id, cid)
+
+    st.subheader(f"客户：{cust['name']}")
+    with st.expander("我的订单"):
+        for o in db.list_orders(cid):
+            st.write(f"**{o['order_no']}** ｜ {o['product']} ｜ ¥{o['amount']:.2f} ｜ {o['status']}")
+
+    waiting = conv["status"] == "waiting_approval"
+    if waiting:
+        st.info("⏳ 你的退款申请正在等待人工审核，审核结果会在这里通知你。")
+
+    for m in db.get_messages(conv_id):
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"])
+
+    q = st.chat_input("输入你的问题，例如：帮我查订单 A1001 的物流", disabled=waiting)
+    if q:
+        db.add_message(conv_id, "user", q)
+        with st.spinner("Agent 思考中…"):
+            snap = start_turn(graph, conv_id, cid, q)
+        _save_snapshot(conv_id, snap)
+        st.rerun()
+
+else:
+    st.subheader("员工审批台")
+    pending = db.list_pending_approvals()
+
+    if not pending:
+        st.success("没有待审批的退款申请。")
+    for p in pending:
+        with st.container(border=True):
+            st.markdown(
+                f"**{p['id']}** ｜ {p.get('customer_name') or '—'} ｜ "
+                f"{p.get('product') or ''} ｜ **¥{p['amount']:.2f}**"
+            )
+            st.write(f"**退款原因**：{p.get('reason') or '—'}")
+            st.caption(f"申请时间：{p.get('created_at')} ｜ 订单：{p.get('order_no')}")
+
+            try:
+                rev = json.loads(p.get("ai_review") or "{}")
+                st.write(
+                    f"**AI 预审**：{rev.get('summary', '—')}　"
+                    f"（建议：{rev.get('recommend', '—')} · 风险：{rev.get('risk', '—')}）"
+                )
+            except Exception:
+                st.write(f"**AI 预审**：{p.get('ai_review') or '—'}")
+
+            note = st.text_input("审批意见（选填）", key=f"note-{p['id']}")
+            c1, c2 = st.columns(2)
+            if c1.button("✅ 通过", key=f"ok-{p['id']}", use_container_width=True):
+                with st.spinner("回传审批结果…"):
+                    snap = resume_approval(graph, p["id"], True, note)
+                    db.add_message(p["conversation_id"], "assistant", (snap.values or {}).get("reply", ""))
+                    db.set_conversation_status(p["conversation_id"], "open")
+                st.rerun()
+            if c2.button("❌ 驳回", key=f"no-{p['id']}", use_container_width=True):
+                with st.spinner("回传审批结果…"):
+                    snap = resume_approval(graph, p["id"], False, note)
+                    db.add_message(p["conversation_id"], "assistant", (snap.values or {}).get("reply", ""))
+                    db.set_conversation_status(p["conversation_id"], "open")
+                st.rerun()
+
+    st.markdown("---")
+    with st.expander("最近的审批记录"):
+        for a in db.list_approvals(20):
+            st.write(
+                f"{a['id']} ｜ {a.get('customer_name') or '—'} ｜ ¥{a['amount']:.2f} ｜ "
+                f"**{a['status']}** ｜ {a.get('staff_note') or ''}"
+            )
