@@ -24,7 +24,7 @@ from src import db
 from src.graph import build_graph, resume_approval, start_turn
 from src.seed import seed
 
-st.set_page_config(page_title="HelpPilot · 电商售后 Agent", page_icon="🛟", layout="wide")
+st.set_page_config(page_title="HelpPilot · 电商售后 Agent", page_icon="🛟", layout="centered")
 
 
 @st.cache_resource

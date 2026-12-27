@@ -15,7 +15,7 @@ CSS = """
     #070B14;
 }
 header[data-testid="stHeader"] { background: transparent; }
-.block-container { padding-top: 2.0rem; max-width: 1180px; }
+.block-container { padding-top: 2.0rem; }   /* 居中列：宽度交给 Streamlit 的 centered 布局 */
 
 /* ---------- sidebar ---------- */
 [data-testid="stSidebar"] {
