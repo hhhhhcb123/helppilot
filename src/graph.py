@@ -497,24 +497,24 @@ def build_graph():
 
 
 # ---------------- 调用辅助 ----------------
-def start_turn(graph, conv_id: str, customer_id: int, text: str):
+def start_turn(graph, conv_id: str, customer_id: int, text: str, extra: dict | None = None):
     cfg = {"configurable": {"thread_id": conv_id}}
-    graph.invoke(
-        {
-            "conversation_id": conv_id,
-            "customer_id": customer_id,
-            "user_input": text,
-            "reply": "",
-            "needs_approval": False,
-            "approval_id": None,
-            "approval_status": None,
-            "staff_note": None,
-            "evidence": "",
-            "review_pass": None,
-            "review_issues": [],
-        },
-        cfg,
-    )
+    initial = {
+        "conversation_id": conv_id,
+        "customer_id": customer_id,
+        "user_input": text,
+        "reply": "",
+        "needs_approval": False,
+        "approval_id": None,
+        "approval_status": None,
+        "staff_note": None,
+        "evidence": "",
+        "review_pass": None,
+        "review_issues": [],
+    }
+    if extra:
+        initial.update(extra)
+    graph.invoke(initial, cfg)
     return graph.get_state(cfg)
 
 

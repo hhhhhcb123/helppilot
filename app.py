@@ -84,18 +84,37 @@ if role == "客户":
 
     waiting = conv["status"] == "waiting_approval"
     if waiting:
-        st.info("⏳ 你的退款申请正在等待人工审核，审核结果会在这里通知你。")
+        st.info("⏳ 你的退款申请正在等待人工审核，审核结果会在这里通知你。期间你可以继续问其他问题（暂不能提交新的退款申请）。")
 
     for m in db.get_messages(conv_id):
         with st.chat_message(m["role"]):
             st.markdown(m["content"])
 
-    q = st.chat_input("输入你的问题，例如：帮我查订单 A1001 的物流", disabled=waiting)
+    q = st.chat_input("输入你的问题，例如：帮我查订单 A1001 的物流")
     if q:
         db.add_message(conv_id, "user", q)
         with st.spinner("Agent 思考中…"):
-            snap = start_turn(graph, conv_id, cid, q)
-        _save_snapshot(conv_id, snap)
+            if waiting:
+                # 等待审批期间：主线程被 interrupt 占着，新消息走一条旁路线程
+                if any(k in q for k in ("退款", "退货", "退钱", "退")):
+                    db.add_message(
+                        conv_id, "assistant",
+                        "您的退款申请正在人工审核中，请等审核结果出来后再提交新的退款申请。",
+                    )
+                else:
+                    main_cfg = {"configurable": {"thread_id": conv_id}}
+                    main_values = graph.get_state(main_cfg).values or {}
+                    last_order = main_values.get("last_order_no")
+                    side_snap = start_turn(
+                        graph, f"{conv_id}__side", cid, q,
+                        extra={"last_order_no": last_order},
+                    )
+                    side_reply = (side_snap.values or {}).get("reply") or ""
+                    if side_reply:
+                        db.add_message(conv_id, "assistant", side_reply)
+            else:
+                snap = start_turn(graph, conv_id, cid, q)
+                _save_snapshot(conv_id, snap)
         st.rerun()
 
 else:
